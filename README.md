@@ -51,3 +51,13 @@ To try a different model, change the `MODEL` line near the top of the script in 
 - Drawing a box needs a mouse or a touch screen. With a keyboard alone you can only classify the whole image.
 - Touch dragging, the CPU fallback, and very large images have not been tested.
 - The model answers with everyday ImageNet labels. It is a demonstration of the technique, not a domain-specific tool.
+
+## Motivation
+- Instant answers while looking at the image. Drag a box, get a result in ~34 ms. No upload, no job queue, no wait for a shared GPU. Handy for a small region.
+- Privacy. Image never leaves the workstation, so no patient data in transit to review.
+- Nothing to install or request. Open a URL and it works. No account, no VPN, no server allocation. Good for demos
+and for sharing a model with collaborators outside the university.
+- Servers stay free. Small interactive questions run on the viewer's own GPU. Big batch jobs keep the cluster.
+- Scales by itself. Each user brings their own GPU, so 100 users cost the same as 1.
+
+<br>
