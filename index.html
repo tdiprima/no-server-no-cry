@@ -1,0 +1,86 @@
+<!doctype html>
+<!--
+  Runs an image model 100% in the browser. The image never leaves this machine.
+
+  Run:   python3 -m http.server 8000     (in this folder)
+  Open:  http://localhost:8000
+
+  First load downloads the model (~15 MB) from Hugging Face. After that it is cached.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>No Server, No Cry</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+    img  { max-width: 100%; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <h1>No Server, No Cry</h1>
+  <p>Pick an image. The model runs on your GPU, inside this tab.</p>
+
+  <label for="picker">Image:</label>
+  <input id="picker" type="file" accept="image/*" disabled>
+
+  <p id="status" role="status">Loading model...</p>
+  <img id="preview" alt="Your chosen image" hidden>
+  <ol id="results"></ol>
+
+  <script type="module">
+    // Transformers.js runs ONNX models in the browser. Version is pinned on purpose.
+    import { pipeline } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
+
+    // To try a different model, change this to any image-classification
+    // model on huggingface.co that has ONNX files.
+    const MODEL = "onnx-community/mobilenetv4_conv_small.e2400_r224_in1k";
+
+    const picker  = document.getElementById("picker");
+    const status  = document.getElementById("status");
+    const preview = document.getElementById("preview");
+    const results = document.getElementById("results");
+
+    // Step 1: pick the fastest engine this browser has.
+    // WebGPU = graphics card. WASM = plain CPU (slower, works everywhere).
+    const device = navigator.gpu ? "webgpu" : "wasm";
+
+    // Step 2: download the model and get it ready.
+    let classifier;
+    try {
+      classifier = await pipeline("image-classification", MODEL, { device });
+      status.textContent = `Model ready (running on ${device}). Pick an image.`;
+      picker.disabled = false;
+    } catch (error) {
+      status.textContent = `Could not load model: ${error.message}`;
+    }
+
+    // Step 3: when the user picks an image, run the model on it.
+    picker.addEventListener("change", async () => {
+      const file = picker.files[0];
+      if (!file) return;
+
+      const imageUrl = URL.createObjectURL(file); // local link to the file, no upload
+      preview.src = imageUrl;
+      preview.hidden = false;
+      results.replaceChildren();
+      status.textContent = "Thinking...";
+
+      try {
+        const start = performance.now();
+        const guesses = await classifier(imageUrl); // [{ label, score }, ...]
+        const ms = Math.round(performance.now() - start);
+
+        for (const { label, score } of guesses) {
+          const item = document.createElement("li");
+          item.textContent = `${label}: ${(score * 100).toFixed(1)}%`;
+          results.append(item);
+        }
+        status.textContent = `Done in ${ms} ms on ${device}.`;
+      } catch (error) {
+        status.textContent = `Could not read that image: ${error.message}`;
+      }
+    });
+  </script>
+</body>
+</html>
