@@ -1,4 +1,4 @@
-## Built
+## No Server No Cry
 
 - **Folder:** `no-server-no-cry/`
 - **File:** `index.html`
@@ -22,25 +22,18 @@ Open [http://localhost:8000](http://localhost:8000).
 
 ## Testing Status
 
-**Not tested in a real browser yet.**
+Crop-a-region added to `no-server-no-cry/index.html`. Tested in Chrome on WebGPU, works.
 
-### What Was Verified
+## Use
+drag box on image, model answers for that region only. Click image (no drag), model answers for whole image.
 
-- Page serves successfully (HTTP 200).
-- Pinned library `@huggingface/transformers@4.3.2` loads from CDN.
-- Model has ONNX files.
-- Code follows the library's own WebGPU documentation example.
+Test, tiger sample photo:
 
-## Skipped
+- Whole image (612 x 408): tiger 61.5%, 1122 ms (first run, warm-up).
+- Dragged box (190 x 130, tiger's face): tiger 72.2%, 34 ms.
+  
+Not tested: touch drag, WASM fallback, very large images.
 
-- **WebGL:** The library offers WebGPU and WASM only.
-- **Your own models:** Demo uses a public one. Swap the `MODEL` line for any compatible ONNX image-classification model on Hugging Face.
-- **Region select:** Whole image only.
-
-## Risks and Limitations
-
-- First load requires an internet connection (library plus ~15 MB model).
-- Resources are cached afterward.
-- Actual browser-based inference remains unverified.
+Limit: box needs a pointer (mouse or touch). Keyboard-only users get whole image only.
 
 <br>
