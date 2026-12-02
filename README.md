@@ -1,63 +1,143 @@
 # No Server, No Cry
 
-An image classifier that runs entirely in a browser tab, on your own GPU, with no backend at all.
+Image classification. Right in your browser. Your GPU does the heavy lifting, your data stays yours, and there's no backend to babysit.
 
-## Why send an image to a server just to ask what it is?
+## Does everything really need a server?
 
-Running a model on an image usually means standing up a GPU server, building an upload API, and paying for both. It also means the image leaves the user's machine, which is a hard sell for sensitive data such as medical images. And if you only care about one small region of the image, you still upload and process the whole thing.
+Normally, running an AI model on an image means setting up a GPU server, building an upload API, maintaining infrastructure, and paying for the privilege.
 
-## The model comes to the image
+That's a lot of moving parts just to ask, "Hey, what's in this picture?"
 
-This project flips that around. The page downloads a small vision model once, then runs it inside the tab:
+Then there's the privacy issue. Sending images to a remote server gets complicated pretty quickly when you're dealing with sensitive data, especially medical images.
 
-- **WebGPU acceleration.** The model runs on the visitor's graphics card. If the browser has no WebGPU, it falls back to the CPU through WebAssembly, so it still works everywhere.
-- **Nothing is uploaded.** The image is read from disk straight into the page. It never touches a network.
-- **Ask about a region.** Drag a box on the image and the model classifies only that crop. Click the image to classify all of it.
-- **One file.** The whole app is a single `index.html` with no build step, no framework, and one pinned dependency ([Transformers.js](https://huggingface.co/docs/transformers.js) 4.3.2).
+And what if you only care about one tiny part of an image? Why upload the entire thing?
 
-The model is [MobileNetV4](https://huggingface.co/onnx-community/mobilenetv4_conv_small.e2400_r224_in1k), about 15 MB, trained on the 1,000 ImageNet categories. The browser caches it after the first visit.
+There's a better way.
 
-## A tiger, two ways
+## Bring the model to the image
 
-Tested in Chrome on WebGPU with a 612 x 408 photo of a tiger:
+Instead of sending your image to an AI model somewhere else, this project brings the AI model directly to your browser.
 
-| What was asked | Top guess | Time |
+The browser downloads a lightweight vision model, loads it up, and handles the computation locally.
+
+Here's what makes it work:
+
+- **Your GPU is the server.** WebGPU lets the model use your device's graphics hardware directly. No WebGPU? No problem. WebAssembly provides a CPU fallback.
+- **Your image stays put.** The image is loaded directly from your device into the browser. No image uploads. No remote inference. No unnecessary data exposure.
+- **Ask about what actually matters.** Drag a box around something in the image, and the model classifies just that region. Want the whole picture? Give it a click.
+- **One file. Seriously.** The entire application lives in a single `index.html`. No framework, no build pipeline, no dependency jungle. Just one pinned dependency: [Transformers.js](https://huggingface.co/docs/transformers.js) 4.3.2.
+
+Under the hood is [MobileNetV4](https://huggingface.co/onnx-community/mobilenetv4_conv_small.e2400_r224_in1k), a roughly 15 MB vision model trained on 1,000 ImageNet categories.
+
+The browser caches the model after the first visit, so subsequent visits don't normally require downloading it again.
+
+## A tale of two tigers
+
+Let's put it to the test with a 612 × 408 photo of a tiger, running in Chrome with WebGPU enabled.
+
+| What we asked about | Top prediction | Inference time |
 | --- | --- | --- |
-| Whole image | tiger, 61.5% | 1122 ms (first run, includes warm-up) |
-| A 190 x 130 box dragged over the face | tiger, 72.2% | 34 ms |
+| The entire image | Tiger, 61.5% | 1,122 ms (includes initial warm-up) |
+| A 190 × 130 selection around its face | Tiger, 72.2% | 34 ms |
 
-The status line under the picker reports the time, the engine used, and the size of the region for every run.
+Same tiger. Same model. Different question.
 
-## Try it
+Focusing on the tiger's face produced a higher confidence score, and the warmed-up model returned a result in just 34 milliseconds.
 
-You need Python 3 (only to serve the file) and a current browser. The first load needs an internet connection to fetch the library and the model.
+That's fast enough to make interacting with an image feel almost instantaneous.
+
+The status line beneath the image picker reports the processing time, inference engine, and selected region size for every run. No guessing about what's happening behind the scenes.
+
+## Why this is actually useful
+
+This isn't just about making AI recognize a tiger. It's about exploring a different way to deliver AI-powered tools.
+
+### Instant feedback
+
+Draw a box. Get an answer. Repeat.
+
+No uploading files, waiting in a job queue, or competing for time on a shared GPU. Once the model is loaded, the interaction happens right where you're working.
+
+### Privacy by architecture
+
+The best way to avoid exposing image data during transmission is to not transmit it in the first place.
+
+Keeping images on the workstation eliminates the need to send them to a remote inference service. That's particularly interesting in healthcare and research environments, where sensitive data introduces additional security and compliance considerations.
+
+### The lowest possible barrier to entry
+
+Open a URL. Pick an image. That's it.
+
+No application installation, user account, VPN, or dedicated GPU allocation is required by the application itself.
+
+This makes it especially useful for quick demonstrations, research prototypes, and sharing models with collaborators outside the university.
+
+### Save the cluster for the big stuff
+
+Not every AI inference request deserves a spot on a GPU cluster.
+
+Small, interactive tasks can happen on the user's device, leaving centralized computing resources available for training, large-scale inference, and computationally expensive research.
+
+### Scaling without the infrastructure headache
+
+One user? One device doing the work.
+
+A hundred users? A hundred devices doing the work.
+
+Because inference is distributed across users' devices, adding more users doesn't translate into additional centralized GPU demand. Static hosting and model distribution still have costs, but there's no inference server to scale.
+
+**Bring your own compute, essentially.**
+
+## Give it a spin
+
+You'll need Python 3 to serve the HTML file and a reasonably current browser. An internet connection is required on the first load to download the library and model.
+
+From the project directory:
 
 ```
 cd no-server-no-cry
 python3 -m http.server 8000
 ```
 
-Open <http://localhost:8000>, then:
+Open [http://localhost:8000](http://localhost:8000) in your browser.
 
-1. Wait for "Model ready".
-2. Pick an image. The model classifies the whole image right away.
-3. Drag a box on the image to classify just that region.
-4. Click the image, without dragging, to go back to the whole image.
+1. Wait for **Model ready**.
+2. Pick an image. The model automatically classifies the whole thing.
+3. Drag a box around something interesting to classify just that region.
+4. Click the image without dragging to return to whole-image classification.
 
-To try a different model, change the `MODEL` line near the top of the script in `index.html` to any image-classification model on Hugging Face that ships ONNX files.
+That's the entire workflow. No API keys, containers, or GPU server provisioning.
 
-## Known limits
+## Want to swap out the brain?
 
-- Drawing a box needs a mouse or a touch screen. With a keyboard alone you can only classify the whole image.
-- Touch dragging, the CPU fallback, and very large images have not been tested.
-- The model answers with everyday ImageNet labels. It is a demonstration of the technique, not a domain-specific tool.
+MobileNetV4 is just the model this demo happens to use.
 
-## Motivation
-- **Instant answers while looking at the image.** Drag a box, get a result in ~34 ms. No upload, no job queue, no wait for a shared GPU. Handy for a small region.
-- **Privacy.** Image never leaves the workstation, so no patient data in transit to review.
-- **Nothing to install or request.** Open a URL and it works. No account, no VPN, no server allocation. Good for demos
-and for sharing a model with collaborators outside the university.
-- **Servers stay free.** Small interactive questions run on the viewer's own GPU. Big batch jobs keep the cluster.
-- **Scales by itself.** Each user brings their own GPU, so 100 users cost the same as 1.
+To experiment with another model, change the `MODEL` constant near the top of the script in `index.html` to a compatible image-classification model on Hugging Face with ONNX files.
+
+Same interface. Different brain.
+
+This opens the door to experimenting with more specialized models without rebuilding the entire application.
+
+## Known limits (because nothing is magic)
+
+- **Accessibility:** Region selection currently requires a mouse or touch screen. Keyboard-only users can classify the whole image, but cannot draw a selection.
+- **Testing:** Touch dragging, CPU fallback, and very large images still need testing.
+- **Model knowledge:** MobileNetV4 recognizes everyday ImageNet categories. It isn't a specialized medical or scientific model.
+- **Hardware matters:** Performance depends on the user's device, browser, and available computing resources. Your mileage may vary.
+- **Privacy isn't automatic compliance:** Local inference reduces data exposure, but production use with sensitive information still requires appropriate security and compliance review.
+
+## The bigger picture
+
+AI doesn't always need to live in a data center.
+
+For lightweight, interactive inference, modern browsers are becoming surprisingly capable computing environments. WebGPU and WebAssembly make it possible to deliver AI-powered applications without the traditional backend infrastructure.
+
+This project is a small demonstration of that idea, with potentially much bigger applications in research, healthcare, education, and privacy-conscious computing.
+
+Sometimes the best infrastructure is the infrastructure you don't have to build.
+
+**No backend. No inference API. No GPU queue.**
+
+**No Server, No Cry.**
 
 <br>
