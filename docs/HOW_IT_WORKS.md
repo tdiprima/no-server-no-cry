@@ -1,30 +1,47 @@
-# How This System Works
+# How this image guessing app works
 
-## 1. What It Does
+Pick a photo and the page gives you its best guesses about what's in it. Want to know what it sees in one corner? Draw a box around that part. The whole thing runs in your browser, so your photo stays on your device.
 
-This is a web page that tells you what is in a picture. The unusual part: there is no server doing the thinking. The AI model is downloaded into the browser tab and runs on the visitor's own computer.
+## What you do
 
-**Input → What the system does → Final output**
+1. **Open the page.** It downloads a small AI model (about 15 MB). The part that learned to recognize patterns in pictures. Once it's ready, the image picker unlocks.
+2. **Pick a photo.** The page shows it and automatically guesses what's in the whole image.
+3. **Drag a box around something.** A red outline follows your pointer. When you let go, the page makes a copy of just that area and asks the model to guess again.
+4. **Click without dragging to reset.** The red box goes away, and the page checks the whole photo again. A box under 5 pixels wide **or** tall also counts as a click.
 
-- **Input:** an image file from your disk, and optionally a box you drag over part of it.
-- **What it does:** cuts out the chosen region and runs an image-classification model on it, inside the tab.
-- **Final output:** a ranked list of guesses with confidence percentages (for example `tiger: 72.2%`), plus a status line saying how long it took, which engine ran it, and how big the region was.
+## What happens behind the scenes
 
-The image is never uploaded. The only network traffic is the page fetching the library and the model.
+**Your browser does the work.** On startup, the page checks for WebGPU, a browser feature that lets it use your graphics processor for the model's math. If WebGPU is missing, the page uses WebAssembly (WASM) to run the math on your regular processor. The page picks once at startup. If it picks WebGPU and that later fails, it stays on that choice.
 
-The whole app is one file, `index.html`. There is no backend, no build step, and no database.
+**Your photo stays local.** The browser opens the file from your device and draws it on a *canvas*, a drawing area on the page. The page can display the photo smaller so it fits on your screen while keeping all the original pixels. When you drag, the app translates where you pointed on screen into the matching spot in the full-size photo. So if the preview is one-quarter the original width, moving 100 pixels across the preview means moving 400 pixels across the original. You can drag in any direction, and the box stops at the image edges.
 
-## 2. The Whole Process in 60 Seconds
+**The model gets its own copy.** The app copies the chosen area from the original photo onto a second, hidden canvas. That keeps the red outline out of the crop. The whole image goes through the same process when you first pick a photo or click to reset. A browser library called Transformers.js resizes the copy to fit the model and turns its response into a ranked list of guesses.
 
-1. The page loads. The file picker is disabled.
-2. The page checks whether the browser has WebGPU (graphics card access). If yes, it uses the GPU. If no, it uses the CPU.
-3. The page downloads the model (about 15 MB) and prepares it. When ready, the file picker unlocks.
-4. You pick an image. The browser reads it straight from disk and paints it on a canvas.
-5. The page immediately classifies the whole image.
-6. You drag a box on the image. A red rectangle follows your pointer.
-7. When you let go, the page copies just that box into a separate hidden picture and gives it to the model.
-8. The model returns its guesses. The page lists them and reports the timing.
-9. Click the image without dragging to go back to classifying the whole image.
+## How to read the guesses
+
+The app shows the top five guesses with a confidence score for each. A result like **tiger · 72.2%** means "tiger" scored 72.2% on this run. Treat it as the model's best guess. MobileNetV4, the model used here, picks from 1,000 preset categories, so it can only suggest labels it already knows.
+
+You'll see **Thinking...** while the model runs. Afterward, the status line shows how long the classifier call took, which engine ran it, and how wide and tall the selected area was in pixels.
+
+Here's what happened in the project's tiger demo in Chrome using WebGPU.
+
+| What the model saw | Top guess | Time |
+| --- | --- | ---: |
+| The whole 612 × 408 photo | Tiger, 61.5% | 1,122 ms |
+| Just the face in a 190 × 130 crop | Tiger, 72.2% | 34 ms |
+
+The face crop scored higher in this demo. The first run also included warm-up, so the two times reflect more than the difference in crop size.
+
+## If something gets stuck
+
+- **The image picker is still locked.** The model is loading. If the page shows a loading error, reload to try again.
+- **The file won't open.** The browser couldn't read it as an image. The status line tells you, and the previous image stays in place.
+- **The new box shows up but the answer doesn't change.** The app handles one request at a time. If you finish drawing while it's still working, it skips that request. Draw the box again once it's done.
+- **The status says `Model failed:`.** The app displays the reason and lets you try another classification.
+
+## What the app uses
+
+The whole app lives in one file, `index.html`. A basic file server can send that page to your browser. The browser then fetches Transformers.js 4.3.2 from jsDelivr and the MobileNetV4 model from Hugging Face. It can cache the model files for later visits. The server delivers the page, and your browser handles the photo and the guesses.
 
 ```
  page opens
@@ -49,141 +66,5 @@ The whole app is one file, `index.html`. There is no backend, no build step, and
      v
  crop region --> run model --> show guesses + timing
 ```
-
-## 3. The Major Jobs
-
-### Job 1: Choose an Engine
-
-**What happens:** The page decides where the math will run.
-
-**Why:** A model is a large pile of arithmetic. A graphics card does it much faster than a CPU, but not every browser exposes the graphics card.
-
-**How:** One check. If the browser has `navigator.gpu`, the engine is `webgpu`. Otherwise it is `wasm` (WebAssembly, which is fast compiled code running on the plain CPU).
-
-**Important rule:** The decision is made once, at page load, and only by checking that the feature exists. There is no retry on the CPU if the GPU later fails.
-
-**Output:** The engine name. It goes to the model loader, and it is shown in every status message.
-
-### Job 2: Download and Prepare the Model
-
-**What happens:** The page fetches the model and builds a ready-to-call "classifier".
-
-**Why:** Nothing can be classified until the model is in memory. This is the slow, one-time cost.
-
-**How:** The page imports the Transformers.js library from a CDN and asks it for an `image-classification` pipeline, naming the model and the engine. The library downloads the model files from Hugging Face, caches them in the browser, and returns a single function: give it a picture, get back guesses.
-
-**Important rules:**
-
-- The file picker starts disabled and only unlocks after the model loads. This stops anyone from asking a question before there is a model to answer it.
-- If loading fails, the error message is shown and the picker stays locked. The page is then a dead end until reloaded.
-- The page waits for the model before wiring up any of the image handling.
-
-**Output:** The classifier function. Every later classification uses it.
-
-### Job 3: Bring the Image In
-
-**What happens:** The chosen file becomes a picture the page can draw and cut up.
-
-**Why:** A file on disk is just bytes. The page needs decoded pixels, at full resolution, to show the image and to crop from it.
-
-**How:**
-
-1. The browser makes a temporary local link to the file. This is a link to the file on your own machine, not an upload.
-2. The page loads that link into an image object and waits for it to decode.
-3. The temporary link is thrown away, whether decoding worked or not.
-4. The canvas is resized to the image's true pixel dimensions and the image is painted on it.
-
-**Important rules:**
-
-- The canvas keeps the image at full size. CSS shrinks it to fit the page. So what you see may be smaller than what the canvas actually holds. Job 4 has to account for this.
-- If the file is not a readable image, the status line says so and nothing else changes.
-
-**Output:** A full-size image held in memory and shown on the canvas. The page then immediately asks for a classification of the whole image, so you get an answer without doing anything else.
-
-### Job 4: Turn a Drag Into a Region
-
-This is the main piece of custom logic in the app.
-
-**What happens:** Your pointer movements on screen are converted into a rectangle measured in real image pixels.
-
-**Why:** The model must be given exact pixels from the original image. But your pointer reports positions on the screen, and the image on screen is often shrunk. A point 100 pixels across the displayed image may be 400 pixels across the real one.
-
-**How:**
-
-- **Convert each pointer position.** The page compares the canvas's real width with its displayed width to get a scale (image pixels per screen pixel). It subtracts the canvas's position on the page, multiplies by the scale, and rounds. The result is clamped so it can never fall outside the image.
-- **Remember where the drag began.** On pointer down, the starting point is stored. The canvas also "captures" the pointer, so the drag keeps working even if you move off the edge of the image.
-- **Build a box from two corners.** The box is the rectangle between the start point and the current point. It takes the smaller x and y as the top-left corner and the absolute differences as width and height. This makes a drag work in any direction, including up and to the left.
-- **Show the box while dragging.** On every pointer move, the image is repainted and a red outline is drawn over it. The line thickness grows with the image size so it stays visible on large images.
-
-**The key decision, on pointer up:** If the box is narrower or shorter than 5 image pixels, it is treated as a click, not a drag. The red box is erased and the region becomes the whole image. Otherwise the region is the box.
-
-**Output:** A region: `x`, `y`, `width`, `height` in image pixels. It goes to Job 5.
-
-### Job 5: Crop the Region and Ask the Model
-
-**What happens:** The page cuts the region out of the image, hands it to the model, and times the answer.
-
-**Why:** The model answers the question "what is this picture?" for whatever picture it is given. To ask about one region, the page must give it a picture containing only that region.
-
-**How:**
-
-1. A hidden off-screen canvas is created at exactly the region's size.
-2. The matching rectangle is copied onto it from the full-size original image. It is copied from the original, not from the visible canvas, so the red outline never ends up in the crop.
-3. The crop is turned into an image blob and given a temporary local link.
-4. The link is passed to the classifier. A timer runs around this call only.
-5. The temporary link is thrown away.
-
-Inside the classifier, the library does the model-specific work: resizing the crop to the size the model expects, running the model on the chosen engine, and turning the raw output into labels with scores. That part lives in the library, not in this code.
-
-**Important rule: one question at a time.** A "busy" flag is set while the model is working. If another request arrives during that time, it is silently dropped. So if you drag a second box while the first is still being processed, the box is drawn but no new answer appears.
-
-**Output:** A list of guesses, each with a `label` and a `score` between 0 and 1, plus the elapsed time in milliseconds.
-
-### Job 6: Show the Answer
-
-**What happens:** The guesses become a numbered list on the page.
-
-**How:** The old list is cleared and the status changes to "Thinking..." when a request starts. When the model answers, each guess becomes one list line, with the score turned into a percentage with one decimal place. The status line then reports the time, the engine, and the region size, for example `Done in 34 ms on webgpu. Region: 190 x 130 pixels.`
-
-**Important rules:**
-
-- The code does not ask for a specific number of guesses, so the library's default applies (Transformers.js returns the top five for image classification).
-- If the model throws an error, the status line shows `Model failed:` and the reason. The busy flag is always released afterward, so the page stays usable.
-
-**Output:** What the user reads. This is the end of the pipeline.
-
-## 4. How the Pieces Work Together
-
-- **Engine choice feeds the model loader.** The loader builds the classifier for that engine. The same engine name is reused in status messages.
-- **The model loader gates everything.** No image can be picked until it finishes.
-- **The image is the shared source of truth.** Job 3 stores it once at full size. Job 4 uses its dimensions to scale and clamp pointer positions. Job 5 crops from it.
-- **Everything speaks image pixels.** Whether the request is "whole image" or "this box", it is the same four numbers. The crop-and-classify job does not know or care which one it got. This is why the automatic first classification, the click, and the drag all share one code path.
-- **The visible canvas is display only.** It shows the image and the red box. The model never sees it.
-
-## 5. Important External Pieces
-
-- **Transformers.js (version 4.3.2, loaded from the jsDelivr CDN).** The library that runs AI models in a browser. It downloads the model, caches it, prepares the input picture, runs the model, and labels the output. The version is pinned so a library update cannot silently change behavior.
-- **Hugging Face.** The site the model files are downloaded from, on first visit.
-- **The model: MobileNetV4 (small).** A compact image classifier, about 15 MB, in ONNX format (a standard file format for models). It was trained on ImageNet, so it can only answer with one of 1,000 everyday categories. Swapping the model means changing one line.
-- **WebGPU and WebAssembly.** The two engines. WebGPU runs the model on the graphics card. WebAssembly runs it on the CPU as a fallback.
-- **Browser canvas APIs.** Used to display the image, draw the selection box, and cut out the crop.
-- **A static file server.** The README uses `python3 -m http.server`. It only hands over `index.html`. It never sees an image.
-
-## 6. End-to-End Example
-
-This follows the test recorded in the README: a 612 x 408 photo of a tiger, in Chrome with WebGPU.
-
-1. **Page opens.** Chrome has WebGPU, so the engine is `webgpu`. Status: `Loading model...`
-2. **Model loads.** Status: `Model ready (running on webgpu). Pick an image.` The picker unlocks.
-3. **User picks the tiger photo.** It decodes. The canvas becomes 612 x 408 and shows the photo.
-4. **Automatic first run.** The region is the whole image: `x 0, y 0, 612 x 408`. It is copied to a hidden canvas and given to the model. The top guess comes back as `tiger: 61.5%`. Status: `Done in 1122 ms on webgpu. Region: 612 x 408 pixels.` This first run is slow because it includes warm-up.
-5. **User drags a box over the face.** Each pointer position is scaled to image pixels. A red outline follows the pointer.
-6. **User lets go.** The box is 190 x 130. That is larger than 5 pixels both ways, so it counts as a real drag.
-7. **Crop and classify.** A 190 x 130 hidden canvas gets just the face. The model answers with top guess `tiger: 72.2%`. Status: `Done in 34 ms on webgpu. Region: 190 x 130 pixels.`
-8. **User clicks the image without dragging.** The box is under 5 pixels, so the red outline is erased and the whole image is classified again.
-
-## 7. The Simplest Mental Model
-
-It takes a picture from your disk, lets you point at part of it, cuts that part out, and hands it to a small AI model that was downloaded into the browser tab. The model runs on your own graphics card and replies with its best guesses and how sure it is. The server's only job is to deliver the page. All the thinking happens on your machine, and the picture never leaves it.
 
 <br>
